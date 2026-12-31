@@ -35,6 +35,10 @@ func TestVolumeChangePredicate(t *testing.T) {
 		{"spec change", func(v *unstructured.Unstructured) {
 			v.SetGeneration(2)
 		}, true},
+		{"same generation after replacement", func(v *unstructured.Unstructured) {
+			v.SetUID("replacement")
+			_ = unstructured.SetNestedField(v.Object, "default", "spec", "backupTargetName")
+		}, true},
 		{"unrelated status and label changes", func(v *unstructured.Unstructured) {
 			_ = unstructured.SetNestedField(v.Object, "degraded", "status", "robustness")
 			v.SetLabels(map[string]string{"longhorn.io/legacy-linked-clone": "true", "unrelated": "changed"})
@@ -42,6 +46,8 @@ func TestVolumeChangePredicate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			old := Resource(VolumeGVK)
+			old.SetName("volume")
+			old.SetUID("original")
 			old.SetGeneration(1)
 			old.SetLabels(map[string]string{"longhorn.io/legacy-linked-clone": "true"})
 			old.Object["status"] = map[string]any{"state": "attached", "robustness": "healthy"}
@@ -125,7 +131,7 @@ func TestDefaultTargetEventMapping(t *testing.T) {
 
 func TestOptInPredicate(t *testing.T) {
 	claim := func(value string) client.Object {
-		pvc := &corev1.PersistentVolumeClaim{}
+		pvc := &corev1.PersistentVolumeClaim{Namespace: "app", Name: "claim"}
 		if value != "<absent>" {
 			pvc.Labels = map[string]string{EnabledLabel: value}
 		}
@@ -135,8 +141,17 @@ func TestOptInPredicate(t *testing.T) {
 		value string
 		want  bool
 	}{{"true", true}, {"false", false}, {"<absent>", false}, {"enabled", true}, {"", true}} {
-		if got := optIn.Create(event.CreateEvent{Object: claim(tc.value)}); got != tc.want {
+		current := claim(tc.value)
+		current.SetUID("current")
+		if got := optIn.Create(event.CreateEvent{Object: current}); got != tc.want {
 			t.Errorf("create %q = %t, want %t", tc.value, got, tc.want)
+		}
+		previous := claim(tc.value)
+		previous.SetUID("previous")
+		if got := optIn.Update(
+			event.UpdateEvent{ObjectOld: previous, ObjectNew: current},
+		); got != tc.want {
+			t.Errorf("replacement with opt-in %q = %t, want %t", tc.value, got, tc.want)
 		}
 	}
 	for _, tc := range []struct {
