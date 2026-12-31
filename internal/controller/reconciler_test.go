@@ -703,6 +703,44 @@ func TestLonghornNotFoundClassification(t *testing.T) {
 	}
 }
 
+func TestBindingAPIErrorsAreRetried(t *testing.T) {
+	for _, tc := range []struct{ resource, name string }{
+		{"persistentvolumeclaims", "claim"},
+		{"persistentvolumes", "pv"},
+	} {
+		t.Run(tc.resource, func(t *testing.T) {
+			f := newFixture(t)
+			readErr := kerror.NewGenericServerResponse(
+				http.StatusNotFound, http.MethodGet,
+				kschema.GroupResource{Resource: tc.resource}, tc.name, "Not Found", 0, true,
+			)
+			initialRead := true
+			f.r.Reader = interceptor.NewClient(
+				f.c,
+				interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if !initialRead && key.Name == tc.name {
+							return readErr
+						}
+						initialRead = false
+						return c.Get(ctx, key, obj, opts...)
+					},
+				},
+			)
+			result, err := f.r.Reconcile(
+				t.Context(),
+				ctrl.Request{NamespacedName: client.ObjectKeyFromObject(f.pvc)},
+			)
+			if !errors.Is(err, readErr) || result != (ctrl.Result{}) {
+				t.Errorf("expected API error and queue backoff, got result=%v err=%v", result, err)
+			}
+			if f.patches != 0 {
+				t.Errorf("patched the volume after a binding read failed")
+			}
+		})
+	}
+}
+
 func TestBackupTargetAndLegacyValidation(t *testing.T) {
 	f := newFixture(t)
 	if err := CheckBackupTarget(
@@ -895,6 +933,8 @@ func TestInitialClaimReadErrorMetrics(t *testing.T) {
 	}{
 		{"forbidden", kerror.NewForbidden(kschema.GroupResource{Resource: "persistentvolumeclaims"}, "claim", errors.New("denied")), true},
 		{"deadline", context.DeadlineExceeded, true},
+		{"unserved API", kerror.NewGenericServerResponse(http.StatusNotFound, http.MethodGet, kschema.GroupResource{}, "", "", 0, false), true},
+		{"unexpected HTTP 404", kerror.NewGenericServerResponse(http.StatusNotFound, http.MethodGet, kschema.GroupResource{Resource: "persistentvolumeclaims"}, "claim", "Not Found", 0, true), true},
 		{"not found", kerror.NewNotFound(kschema.GroupResource{Resource: "persistentvolumeclaims"}, "claim"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
