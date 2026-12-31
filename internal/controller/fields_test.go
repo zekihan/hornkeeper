@@ -130,6 +130,10 @@ func TestOptionalFieldsInvalid(t *testing.T) {
 		{"small ublk depth", UblkQueueDepthAnnotation, "16", "ublkQueueDepth", nil},
 		{"large ublk queues", UblkNumberOfQueueAnnotation, "2147483648", "ublkNumberOfQueue", nil},
 		{"bad size", SnapshotMaxSizeAnnotation, "lots", "snapshotMaxSize", nil},
+		{"unit without size", SnapshotMaxSizeAnnotation, "Gi", "snapshotMaxSize", func(v *unstructured.Unstructured) {
+			_ = unstructured.SetNestedField(v.Object, "4294967296", "spec", "snapshotMaxSize")
+		}},
+		{"exponent without size", SnapshotMaxSizeAnnotation, "e9", "snapshotMaxSize", nil},
 		{"negative size", SnapshotMaxSizeAnnotation, "-1Gi", "snapshotMaxSize", nil},
 		{"fractional size", SnapshotMaxSizeAnnotation, "1m", "snapshotMaxSize", nil},
 		{"fractional bytes above size floor", SnapshotMaxSizeAnnotation, "2.0001Gi", "snapshotMaxSize", nil},
@@ -205,6 +209,7 @@ func TestOptionalFieldsAccepted(t *testing.T) {
 			_ = unstructured.SetNestedField(v.Object, "detached", "status", "state")
 		}},
 		{"size exactly twice volume", SnapshotMaxSizeAnnotation, "2Gi", "snapshotMaxSize", "2147483648", nil},
+		{"zero size with unit", SnapshotMaxSizeAnnotation, "0Gi", "snapshotMaxSize", "0", nil},
 		{"fractional GiB with whole bytes", SnapshotMaxSizeAnnotation, "2.5Gi", "snapshotMaxSize", "2684354560", nil},
 		{"whole bytes with decimal point", SnapshotMaxSizeAnnotation, "2147483648.0", "snapshotMaxSize", "2147483648", nil},
 		{"whole bytes with decimal exponent", SnapshotMaxSizeAnnotation, "21474836480e-1", "snapshotMaxSize", "2147483648", nil},

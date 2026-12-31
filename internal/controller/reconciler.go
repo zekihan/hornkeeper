@@ -35,7 +35,7 @@ type Reconciler struct {
 func (rec *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	pvc := &corev1.PersistentVolumeClaim{}
 	if err := rec.Reader.Get(ctx, req.NamespacedName, pvc); err != nil {
-		if err := client.IgnoreNotFound(err); err != nil {
+		if err := ignoreCoreNotFound(err, "persistentvolumeclaims", req.Name); err != nil {
 			rec.Metrics.Reconciles.WithLabelValues("error").Inc()
 			return ctrl.Result{}, err
 		}
@@ -84,14 +84,14 @@ func (rec *Reconciler) resolveBinding(
 ) (*corev1.PersistentVolumeClaim, string, error) {
 	pvc := &corev1.PersistentVolumeClaim{}
 	if err := rec.Reader.Get(ctx, key, pvc); err != nil {
-		return nil, "", client.IgnoreNotFound(err)
+		return nil, "", ignoreCoreNotFound(err, "persistentvolumeclaims", key.Name)
 	}
 	if !enabled(pvc) || pvc.Spec.VolumeName == "" || pvc.Status.Phase != corev1.ClaimBound {
 		return pvc, "", nil
 	}
 	pv := &corev1.PersistentVolume{}
 	if err := rec.Reader.Get(ctx, client.ObjectKey{Name: pvc.Spec.VolumeName}, pv); err != nil {
-		return pvc, "", client.IgnoreNotFound(err)
+		return pvc, "", ignoreCoreNotFound(err, "persistentvolumes", pvc.Spec.VolumeName)
 	}
 	handle, ok := volumeHandle(pvc, pv)
 	if !ok {
@@ -135,7 +135,7 @@ func (rec *Reconciler) readVolume(
 		client.ObjectKey{Namespace: rec.Config.LonghornNamespace, Name: handle},
 		volume,
 	); err != nil {
-		if isLonghornObjectNotFound(err, "volumes", handle) {
+		if isObjectNotFound(err, longhornGroup, "volumes", handle) {
 			return nil, errVolumeNotReady
 		}
 		return nil, err
@@ -367,7 +367,7 @@ func (rec *Reconciler) desiredBackupTarget(
 		rec.Config.LonghornNamespace,
 		name,
 	); err != nil {
-		if isInvalid(err) || isLonghornObjectNotFound(err, "backuptargets", name) {
+		if isInvalid(err) || isObjectNotFound(err, longhornGroup, "backuptargets", name) {
 			return "", invalid(err)
 		}
 		return "", err

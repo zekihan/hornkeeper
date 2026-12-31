@@ -90,7 +90,9 @@ var volumeChanges = predicate.Funcs{
 		if !oldOK || !newOK || oldVolume == nil || newVolume == nil {
 			return false
 		}
-		if oldVolume.GetGeneration() != newVolume.GetGeneration() {
+		// Informers can report a delete and recreation as one update.
+		if oldVolume.GetUID() != newVolume.GetUID() ||
+			oldVolume.GetGeneration() != newVolume.GetGeneration() {
 			return true
 		}
 		// Replica and locality restrictions can change without a spec update.
@@ -115,12 +117,16 @@ var volumeChanges = predicate.Funcs{
 var optIn = predicate.Funcs{
 	CreateFunc: func(e event.CreateEvent) bool { return optInEvent(e.Object) },
 	UpdateFunc: func(e event.UpdateEvent) bool {
-		oldValue, oldExists := e.ObjectOld.GetLabels()[EnabledLabel]
-		newValue := e.ObjectNew.GetLabels()[EnabledLabel]
+		oldClaim, newClaim := e.ObjectOld, e.ObjectNew
+		if oldClaim.GetUID() != newClaim.GetUID() {
+			return optInEvent(newClaim)
+		}
+		oldValue, oldExists := oldClaim.GetLabels()[EnabledLabel]
+		newValue := newClaim.GetLabels()[EnabledLabel]
 		// Unrecognized values are reconciled only when they change, so the warning is not repeated
 		// on every update.
 		return oldValue == enabledLabelValue || newValue == enabledLabelValue ||
-			(unrecognizedOptIn(e.ObjectNew) && (!oldExists || oldValue != newValue))
+			(unrecognizedOptIn(newClaim) && (!oldExists || oldValue != newValue))
 	},
 	DeleteFunc:  func(event.DeleteEvent) bool { return false },
 	GenericFunc: func(e event.GenericEvent) bool { return optInEvent(e.Object) },

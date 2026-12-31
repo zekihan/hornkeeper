@@ -179,7 +179,9 @@ func byteSize(value string) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("expected a byte quantity such as 0 or 20Gi: %w", err)
 	}
-	if bytes, ok := quantity.AsInt64(); ok && bytes >= 0 {
+	// ParseQuantity can return zero for a bare unit such as "Gi". Verify zero
+	// against the original number below before removing the snapshot limit.
+	if bytes, ok := quantity.AsInt64(); ok && bytes > 0 {
 		return strconv.FormatInt(bytes, 10), nil
 	}
 

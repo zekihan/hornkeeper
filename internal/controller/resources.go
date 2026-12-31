@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	corev1 "k8s.io/api/core/v1"
 	kerror "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kschema "k8s.io/apimachinery/pkg/runtime/schema"
@@ -49,7 +50,14 @@ func Resource(gvk kschema.GroupVersionKind) *unstructured.Unstructured {
 	return u
 }
 
-func isLonghornObjectNotFound(err error, resource, name string) bool {
+func ignoreCoreNotFound(err error, resource, name string) error {
+	if isObjectNotFound(err, corev1.GroupName, resource, name) {
+		return nil
+	}
+	return err
+}
+
+func isObjectNotFound(err error, group, resource, name string) bool {
 	// The client attaches request details to 404s from unserved HTTP routes.
 	var status kerror.APIStatus
 	if !errors.As(err, &status) || kerror.IsUnexpectedServerError(err) {
@@ -58,7 +66,7 @@ func isLonghornObjectNotFound(err error, resource, name string) bool {
 	response := status.Status()
 	details := response.Details
 	return response.Reason == metav1.StatusReasonNotFound && details != nil &&
-		details.Group == longhornGroup && details.Kind == resource && details.Name == name
+		details.Group == group && details.Kind == resource && details.Name == name
 }
 
 func CheckBackupTarget(ctx context.Context, reader client.Reader, namespace, name string) error {
